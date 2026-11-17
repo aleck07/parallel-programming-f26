@@ -241,74 +241,53 @@ device_count_coins( IN unsigned char* device_image,
 {
     unsigned int block_id = blockIdx.y * gridDim.x + blockIdx.x;
     unsigned int thread_id = threadIdx.y * blockDim.x + threadIdx.x;
-    __shared__ unsigned short SAD_block[SAD_SIZE_X*SAD_SIZE_Y];
+    unsigned int num_threads = blockDim.x * blockDim.y;
+    __shared__ unsigned int SAD_block[SAD_SIZE_X*SAD_SIZE_Y];
 
-    //Kernel pseudocode...
+    const int radius = 26;
+    const int num_shifts = 2*radius + 1;
 
-    //Caculate pixel location in the image and the coin for each thread. Suggest centering the SAD area on the centers
-
-    //Calculate abs(coin_pixel - image_pixel) for each thread and store result in SAD_block shared memory
-
-    //Sum up SAD_block array
-
-    //Test if a coin is detected at this location
-    //if total SAD < CORRELATION_THRESHOLD
-    //{
-    //   device_count_per_block[block_id] = 1; 
-    //} else {
-    //   device_count_per_block[block_id] = 0;
-    //}
-    const int minOffset = -26;
-    const int maxOffset = 26;
-    int offsetX = coin_width/2 - SAD_SIZE_X/2;
-    int offsetY = coin_height/2 - SAD_SIZE_Y/2;
-    int coinX = offsetX + threadIdx.x;
-    int coinY = offsetY + threadIdx.y;
+    int coinX = coin_width/2 - SAD_SIZE_X/2;
+    int coinY = coin_height/2 - SAD_SIZE_Y/2;
     int imageX = blockIdx.x * coin_width + coinX;
     int imageY = blockIdx.y * coin_height + coinY;
-    // SAD calculation
-    for (int i = minOffset; i <= maxOffset; i++)
-    {
-        for (int j = minOffset; j <= maxOffset; j++)
-        {
-            int shiftedCoinX = coinX + j;
-            int shiftedCoinY = coinY + i;
-            int shiftedImageX = imageX + j;
-            int shiftedImageY = imageY + i;
 
-            if (shiftedCoinX >= 0 && shiftedCoinX < coin_width &&
-                shiftedCoinY >= 0 && shiftedCoinY < coin_height &&
-                shiftedImageX >= 0 && shiftedImageX < image_width &&
-                shiftedImageY >= 0 && shiftedImageY < image_height)
+    unsigned int sad_min = 0xFFFFFFFFu;
+    for (int s = thread_id; s < num_shifts * num_shifts; s += num_threads)
+    {
+        int shiftX = s % num_shifts - radius;
+        int shiftY = s / num_shifts - radius;
+
+        unsigned int sad = 0;
+        for (int y = 0; y < SAD_SIZE_Y; y++)
+        {
+            for (int x = 0; x < SAD_SIZE_X; x++)
             {
-                SAD_block[thread_id] = abs(device_image[shiftedImageY * image_width + shiftedImageX] - device_coin[shiftedCoinY * coin_width + shiftedCoinX]);
+                int image_pixel = device_image[(imageY + shiftY + y) * image_width + (imageX + shiftX + x)];
+                int coin_pixel  = device_coin[(coinY + y) * coin_width + (coinX + x)];
+                sad += abs(image_pixel - coin_pixel);
             }
         }
+        sad_min = min(sad_min, sad);
     }
-    
+    SAD_block[thread_id] = my_min;
     __syncthreads();
 
-    // Tree Reduction
-    unsigned int num_values = SAD_SIZE_X * SAD_SIZE_Y;
-    unsigned int stride = num_values / 2;
-
-    while (stride > 0)
+    // Tree reduction for the minimum (sync on every step)
+    for (unsigned int stride = num_threads / 2; stride > 0; stride >>= 1)
     {
         if (thread_id < stride)
         {
-            SAD_block[thread_id] = SAD_block[thread_id] + SAD_block[thread_id + stride];
+            SAD_block[thread_id] = min(SAD_block[thread_id], SAD_block[thread_id + stride]);
         }
-        if (stride - 16 <= 16){
-            __syncthreads();
-        }
-        stride = stride / 2;
+        __syncthreads();
     }
 
     if (thread_id == 0)
     {
-        unsigned int total_SAD = SAD_block[0];
+        unsigned int best_SAD = SAD_block[0];
 
-        if (total_SAD < CORRELATION_THRESHOLD)
+        if (best_SAD < CORRELATION_THRESHOLD)
         {
             device_count_per_block[block_id] = 1;
         }
