@@ -22,10 +22,10 @@
 
 // Enable the bounding box image feature for debugging purposes.  
 // Will make your program slower
-//#define BOUNDS_IMAGE
+// #define BOUNDS_IMAGE
 
 // Output data in CSV format
-#define CSV
+// #define CSV
 
 // Number of CPU threads to use in CPU implementation
 #define NUM_CPU_THREADS 4
@@ -252,8 +252,8 @@ device_count_coins( IN unsigned char* device_image,
     int imageX = blockIdx.x * coin_width + coinX;
     int imageY = blockIdx.y * coin_height + coinY;
 
-    unsigned int sad_min = 0xFFFFFFFFu;
-    for (int s = thread_id; s < num_shifts * num_shifts; s += num_threads)
+    unsigned int my_min = 0xFFFFFFFFu;
+    for (int s = thread_id; s < (num_shifts * num_shifts); s += num_threads)
     {
         int shiftX = s % num_shifts - radius;
         int shiftY = s / num_shifts - radius;
@@ -267,8 +267,9 @@ device_count_coins( IN unsigned char* device_image,
                 int coin_pixel  = device_coin[(coinY + y) * coin_width + (coinX + x)];
                 sad += abs(image_pixel - coin_pixel);
             }
+            if (sad >= CORRELATION_THRESHOLD) break;
         }
-        sad_min = min(sad_min, sad);
+        my_min = min(my_min, sad);
     }
     SAD_block[thread_id] = my_min;
     __syncthreads();
