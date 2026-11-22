@@ -274,7 +274,7 @@ device_count_coins( IN unsigned char* device_image,
     SAD_block[thread_id] = my_min;
     __syncthreads();
 
-    // Tree reduction for the minimum (sync on every step)
+    // Tree reduction
     for (unsigned int stride = num_threads / 2; stride > 0; stride >>= 1)
     {
         if (thread_id < stride)
