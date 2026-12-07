@@ -1,0 +1,4 @@
+  2 processors,    8388608 elements,   5526.53 mega-autocorrelations computed per second
+  4 processors,    8388608 elements,  11017.32 mega-autocorrelations computed per second
+  6 processors,    8388608 elements,  16369.07 mega-autocorrelations computed per second
+  8 processors,    8388608 elements,  21726.04 mega-autocorrelations computed per second
